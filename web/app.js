@@ -174,6 +174,9 @@ const listings = new Map();   // folder -> Map file name -> mtime (ms)
 const KEEP_DAYS = Number((window.COMPANION || {}).keepDays) || 0;
 // Days deleted videos stay in the trash (TRASH_DAYS); 0 = deleted right away.
 const TRASH_DAYS = Number((window.COMPANION || {}).trashDays) || 0;
+// Folder for kept videos (KEEP_DIR, via /config.js), skipped by the cleanup;
+// '' = no keep button.
+const KEEP_DIR = String((window.COMPANION || {}).keepDir || '');
 let listingsAt = 0;
 let listingsSig = '';
 let lastQueueSig = '';
@@ -193,7 +196,7 @@ function rememberStem(url, value) {
 }
 
 async function loadListings(done) {
-  const dirs = new Set(['']);
+  const dirs = new Set(KEEP_DIR ? ['', KEEP_DIR] : ['']);
   done.forEach((i) => { if (i.filename) dirs.add(splitPath(relPath(i.filename))[0]); });
   Object.values(stems).forEach((v) => dirs.add(splitPath(v)[0]));
   const sig = done.map((i) => i.url + i.status + (i.filename || '')).join('|');
@@ -224,7 +227,12 @@ function siblingsOf(item, remember = true) {
   } else {
     base = stems[item.url] || null;
   }
-  return siblings(item, listings, base);
+  const found = siblings(item, listings, base);
+  // A kept video sits in KEEP_DIR under the same names.
+  if (KEEP_DIR && base) {
+    siblings({ url: '' }, listings, KEEP_DIR + '/' + splitPath(base)[1]).forEach((rel) => { if (!found.includes(rel)) found.push(rel); });
+  }
+  return found;
 }
 
 // Files without a history entry (older MeTube installs, a fresh MeTube state,
@@ -298,9 +306,44 @@ async function trashFiles(paths) {
 // Delete = into the trash, or gone for good without one (TRASH_DAYS=0).
 const removeFiles = (paths) => (TRASH_DAYS ? trashFiles(paths) : deleteFiles(paths));
 
+// Keep: all formats of a video into KEEP_DIR (flat, same names), then an
+// .nfo for media servers from the watch page. A file of the same name already
+// there stops the move (412), nothing is replaced. Unkeep moves them back to
+// the download folder; the move resets the change time, so the cleanup
+// counts the retention days from then (see 40-cleanup.sh).
+async function moveAll(files, to) {
+  const res = await Promise.all(files.map((rel) => moveFile(rel, (to ? to + '/' : '') + splitPath(rel)[1], true)));
+  if (res.includes('exists')) throw new Error(to ? t('a file with that name is already in {dir}.', { dir: KEEP_DIR }) : t('a file with that name is already in the download folder.'));
+  if (res.includes('fail')) throw new Error(t('not all formats could be moved.'));
+}
+
+// The .nfo files of a kept video that exist (one per name stem).
+function nfoOf(n) {
+  const names = listings.get(KEEP_DIR) || new Map();
+  return [...new Set(n.all.map((rel) => stem(splitPath(rel)[1]) + '.nfo'))].filter((x) => names.has(x)).map((x) => KEEP_DIR + '/' + x);
+}
+
+async function keep(n) {
+  await moveAll(n.all.filter((rel) => splitPath(rel)[0] !== KEEP_DIR), KEEP_DIR);
+  const name = stem(splitPath(n.files.video || n.files.audio || n.all[0])[1]);
+  const id = ytId(n.item.url);
+  const html = id ? await fetch('/yt/' + id).then((r) => (r.ok ? r.text() : ''), () => '') : '';
+  const nfo = await fetch('/files/' + encPath(KEEP_DIR + '/' + name + '.nfo'), { method: 'PUT', body: nfoFromWatchPage(html, itemTitle(n.item)) })
+    .then((r) => r.ok, () => false);
+  return nfo ? t('Kept in {dir}/, the cleanup skips it.', { dir: KEEP_DIR }) : t('Kept in {dir}/, but the .nfo for media servers could not be written.', { dir: KEEP_DIR });
+}
+
+// Back into the folder MeTube wrote it to (its own subfolder, if any).
+async function unkeep(n) {
+  const dir = n.item.filename ? splitPath(relPath(n.item.filename))[0] : '';
+  await moveAll(n.all.filter((rel) => splitPath(rel)[0] === KEEP_DIR), dir === KEEP_DIR ? '' : dir);
+  await deleteFiles(nfoOf(n));
+  return KEEP_DAYS ? t('Back in the download folder, deleted in {n} days.', { n: KEEP_DAYS }) : t('Back in the download folder.');
+}
+
 // "today · 30 days left": the cleanup deletes each file separately after
 // KEEP_DAYS, so the oldest file of a video disappears first.
-function ageText(files) {
+function ageText(files, kept) {
   const times = Object.values(files).map((rel) => {
     const [dir, name] = splitPath(rel);
     return (listings.get(dir) || new Map()).get(name);
@@ -311,6 +354,7 @@ function ageText(files) {
   const startOf = (t) => new Date(t).setHours(0, 0, 0, 0);
   const ago = Math.round((startOf(Date.now()) - startOf(newest)) / day);
   const when = ago <= 0 ? t('today') : ago === 1 ? t('yesterday') : t('{n} days ago', { n: ago });
+  if (kept) return when + ' · ' + t('kept');
   if (!KEEP_DAYS) return when;
   const left = Math.max(0, Math.ceil((Math.min(...times) + KEEP_DAYS * day - Date.now()) / day));
   return when + ' · ' + (left <= 1 ? t('deleted soon') : t('{n} days left', { n: left }));
@@ -395,17 +439,19 @@ function makeNode() {
   actions.className = 'actions';
   const b = {
     report: button('', t('Report this problem on GitHub'), ICON.report, 'a'),
+    keep: button('keep', t('Keep'), ICON.keep),
     open: button('open', t('Open original'), ICON.open, 'a'),
     del: button('del', t('Delete'), ICON.del),
   };
   b.del.insertAdjacentHTML('beforeend', '<span class="ask">' + t('Delete?') + '</span>');
+  b.keep.insertAdjacentHTML('beforeend', '<span class="ask">' + t('Unkeep?') + '</span>');
   b.open.target = b.report.target = '_blank';
   b.open.rel = b.report.rel = 'noopener';
   Object.values(b).forEach((x) => actions.appendChild(x));
   li.appendChild(actions);
 
   const panel = li.querySelector('.textpanel');
-  const n = { li, b, cells, panel, item: null, where: null, files: {}, text: null, delTimer: null };
+  const n = { li, b, cells, panel, item: null, where: null, files: {}, all: [], kept: false, text: null, delTimer: null, keepTimer: null };
 
   formats.addEventListener('click', (e) => {
     const c = e.target.closest('.fmt');
@@ -453,8 +499,31 @@ function makeNode() {
     } catch (e) { toast(t('Download failed: {msg}', { msg: e.message }), true); }
   });
 
-  // Delete is the only action that asks first: the first tap shows "Delete?",
-  // the second deletes. Cancels after 4 s or on a click elsewhere.
+  // Keep moves at once (nothing is lost). Unkeep gives the video back to the
+  // cleanup, so it asks first like delete: "Unkeep?", cancels after 4 s.
+  b.keep.addEventListener('click', async () => {
+    if (n.kept && !b.keep.classList.contains('armed')) {
+      document.querySelectorAll('.act.armed').forEach((x) => x.classList.remove('armed'));
+      b.keep.classList.add('armed');
+      n.keepTimer = setTimeout(() => b.keep.classList.remove('armed'), 4000);
+      return;
+    }
+    clearTimeout(n.keepTimer);
+    b.keep.disabled = true;
+    try {
+      toast(n.kept ? await unkeep(n) : await keep(n));
+    } catch (e) {
+      toast(t('That did not work: {msg}', { msg: e.message }), true);
+    } finally {
+      b.keep.disabled = false;
+      b.keep.classList.remove('armed');
+      listingsAt = 0;
+      refresh();
+    }
+  });
+
+  // Delete asks first: the first tap shows "Delete?", the second deletes.
+  // Cancels after 4 s or on a click elsewhere.
   b.del.addEventListener('click', async () => {
     if (!b.del.classList.contains('armed')) {
       document.querySelectorAll('.act.del.armed').forEach((x) => x.classList.remove('armed'));
@@ -465,9 +534,12 @@ function makeNode() {
     }
     clearTimeout(n.delTimer);
     b.del.disabled = true;
+    // The .nfo of a kept video goes for good, it is no format (no trash, no restore).
+    const nfo = KEEP_DIR && n.where === 'done' ? nfoOf(n) : [];
     try {
       if (n.item.orphan) {
         if ((await removeFiles(n.item.orphan)).includes(false)) throw new Error(t('not all formats could be deleted.'));
+        await deleteFiles(nfo);
         listingsAt = 0;
         toast(TRASH_DAYS ? t('Moved to the trash.') : t('Deleted.'));
         return;
@@ -484,6 +556,7 @@ function makeNode() {
         saveStems();
         listingsAt = 0;
         if (gone.includes(false)) throw new Error(t('not all formats could be deleted.'));
+        await deleteFiles(nfo);
       }
       toast(n.where === 'queue' ? t('Cancelled.') : TRASH_DAYS ? t('Moved to the trash.') : t('Deleted.'));
     } catch (e) {
@@ -511,8 +584,8 @@ function textOf(n) {
 }
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest('.act.del')) return;
-  document.querySelectorAll('.act.del.armed').forEach((x) => x.classList.remove('armed'));
+  if (e.target.closest('.act.del, .act.keep')) return;
+  document.querySelectorAll('.act.armed').forEach((x) => x.classList.remove('armed'));
 });
 
 function update(n, item, where) {
@@ -528,6 +601,8 @@ function update(n, item, where) {
   const { li, b, cells } = n;
   const all = running ? [] : siblingsOf(item);
   n.files = byKind(all);
+  n.all = all;
+  n.kept = !!KEEP_DIR && all.length > 0 && all.every((rel) => splitPath(rel)[0] === KEEP_DIR);
   // Thumbnail also for a failed job as long as the video has other files;
   // with nothing at all (e.g. wrong link) the kind icon.
   setThumb(li.querySelector('.kind'), item.url, kind, !(item.status === 'error' && !all.length), true);
@@ -537,8 +612,9 @@ function update(n, item, where) {
   if (web) title.href = item.url; else title.removeAttribute('href');
   const run = running ? progress(item, progs) : null;
   const fallbackMeta = failed ? failReason(item) : item.status === 'finished' ? t('done') : (item.msg || item.status || '');
-  li.querySelector('.meta').textContent = run ? run.verb : (finished && ageText(n.files)) || fallbackMeta;
-  li.querySelector('.meta').title = finished && KEEP_DAYS ? t('Files are deleted automatically {n} days after download.', { n: KEEP_DAYS }) : '';
+  li.querySelector('.meta').textContent = run ? run.verb : (finished && ageText(n.files, n.kept)) || fallbackMeta;
+  li.querySelector('.meta').title = n.kept ? t('Kept in {dir}/, the automatic cleanup skips it.', { dir: KEEP_DIR })
+    : finished && KEEP_DAYS ? t('Files are deleted automatically {n} days after download.', { n: KEEP_DAYS }) : '';
 
   li.classList.toggle('running', running);
   li.classList.toggle('finished', finished);
@@ -566,7 +642,10 @@ function update(n, item, where) {
   // Without a link there is nothing to request from.
   Object.values(cells).forEach((c) => { c.hidden = !web && !!item.orphan && c.dataset.state === 'missing'; });
 
-  const show = { report: failed, open: !running && web, del: true };
+  b.keep.classList.toggle('on', n.kept);
+  b.keep.title = n.kept ? t('Kept in {dir}/. Tap twice to give it back to the cleanup', { dir: KEEP_DIR }) : t('Keep: move to {dir}/, no automatic deletion', { dir: KEEP_DIR });
+  b.keep.setAttribute('aria-label', b.keep.title);
+  const show = { report: failed, keep: !!KEEP_DIR && !running && all.length > 0, open: !running && web, del: true };
   Object.keys(show).forEach((k) => { b[k].hidden = !show[k]; });
   if (moved) {
     li.classList.add('arrive');
@@ -593,7 +672,7 @@ const filterEl = { bar: $('filters'), nomatch: $('done-nomatch') };
 function matches(n) {
   if (filter.q && !itemTitle(n.item).toLowerCase().includes(filter.q)) return false;
   for (const f of filter.on) {
-    if (f === 'failed' ? !isFailed(n.item) : !n.files[f]) return false;
+    if (f === 'failed' ? !isFailed(n.item) : f === 'kept' ? !n.kept : !n.files[f]) return false;
   }
   return true;
 }
@@ -612,6 +691,7 @@ function applyFilter() {
   filterEl.nomatch.hidden = !total || shown > 0;
 }
 
+document.querySelector('.chip[data-f="kept"]').hidden = !KEEP_DIR;
 $('q').addEventListener('input', (e) => { filter.q = e.target.value.trim().toLowerCase(); applyFilter(); });
 document.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => {
   const f = b.dataset.f;
@@ -726,7 +806,8 @@ async function clearAll(withFiles) {
   try {
     listingsAt = 0;
     await loadListings(items);
-    const files = withFiles ? items.flatMap((i) => siblingsOf(i)).concat(extra) : [];
+    // Kept videos stay: clearing the history is not the way to drop them.
+    const files = withFiles ? items.flatMap((i) => siblingsOf(i)).concat(extra).filter((rel) => !KEEP_DIR || splitPath(rel)[0] !== KEEP_DIR) : [];
     if (items.length) {
       const res = await post('/delete', { ids: items.map((i) => i.url), where: 'done', delete_files: withFiles && !TRASH_DAYS });
       if (res && res.status === 'error') throw new Error(res.msg || t('MeTube refused.'));

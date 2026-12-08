@@ -53,6 +53,11 @@ services:
       # before they are removed for good; "Restore" in the web UI brings them
       # back. 0 = no trash, files are deleted right away (an old trash is emptied).
       TRASH_DAYS: "7"
+      # Optional folder name inside the download folder for kept videos, e.g.
+      # library: the web UI shows a pin that moves a video there and writes an
+      # .nfo for Jellyfin/Plex/Kodi; RETENTION_DAYS skips the folder.
+      # Emptying or renaming it later hands the folder back to RETENTION_DAYS.
+      KEEP_DIR: ""
       # Optional access token (16-128 characters: A-Z a-z 0-9 . _ -). Without it,
       # everyone who can reach the companion can use it.
       # COMPANION_TOKEN: "change-me-to-a-long-random-string"

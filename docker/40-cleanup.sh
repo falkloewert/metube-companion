@@ -8,6 +8,7 @@
 #   trash: the UI deletes files right away, and numeric folders still in
 #   .trash (from an earlier TRASH_DAYS) are emptied, so no invisible files
 #   stay behind.
+# - KEEP_DIR: kept videos (/downloads/<KEEP_DIR>), never deleted here.
 # CLEANUP_INTERVAL (seconds, default 3600) exists for the smoke test.
 # Hidden files and folders are skipped by the RETENTION_DAYS pass: MeTube
 # keeps its state (history, cookies, subscriptions) in /downloads/.metube by
@@ -15,11 +16,13 @@
 set -eu
 days="${RETENTION_DAYS:-0}"
 trash="${TRASH_DAYS:-0}"
+# Validated by 18-keep-dir.envsh. Empty: "/downloads/" never matches a path below.
+keep="${KEEP_DIR:-}"
 case "$days" in ''|*[!0-9]*) echo "cleanup: RETENTION_DAYS must be a number, got '$days'"; exit 1 ;; esac
 case "$trash" in ''|*[!0-9]*) echo "cleanup: TRASH_DAYS must be a number, got '$trash'"; exit 1 ;; esac
 [ "$days" -gt 0 ] || [ "$trash" -gt 0 ] || [ -d /downloads/.trash ] || { echo "cleanup: off (RETENTION_DAYS=0, TRASH_DAYS=0)"; exit 0; }
 [ -w /downloads ] || { echo "cleanup: /downloads is not writable, skipping"; exit 0; }
-[ "$days" -eq 0 ] || echo "cleanup: deleting files older than $days days in /downloads, hourly"
+[ "$days" -eq 0 ] || echo "cleanup: deleting files older than $days days in /downloads, hourly${keep:+, except /downloads/$keep}"
 [ "$trash" -eq 0 ] || echo "cleanup: emptying the trash after $trash days, hourly"
 [ "$trash" -gt 0 ] || [ ! -d /downloads/.trash ] || echo "cleanup: TRASH_DAYS=0, emptying the old trash"
 (
@@ -30,9 +33,9 @@ case "$trash" in ''|*[!0-9]*) echo "cleanup: TRASH_DAYS must be a number, got '$
       # start) also resets ctime; that only delays the deletion, the safe side.
       # BusyBox find has a broken -ctime (it compares mtime), hence stat %Z.
       cut=$(( $(date +%s) - days * 86400 ))
-      find /downloads -mindepth 1 -name '.*' -prune -o -type f -mtime +"$days" \
+      find /downloads -mindepth 1 \( -name '.*' -o -path "/downloads/$keep" \) -prune -o -type f -mtime +"$days" \
         -exec sh -c 'cut=$1; shift; for f; do [ "$(stat -c %Z "$f")" -le "$cut" ] && rm -f "$f"; done; true' sh "$cut" {} + 2>/dev/null || true
-      find /downloads -mindepth 1 -name '.*' -prune -o -type d -empty -mtime +"$days" -print0 2>/dev/null \
+      find /downloads -mindepth 1 \( -name '.*' -o -path "/downloads/$keep" \) -prune -o -type d -empty -mtime +"$days" -print0 2>/dev/null \
         | xargs -0 -r rmdir 2>/dev/null || true
     fi
     if [ -d /downloads/.trash ]; then

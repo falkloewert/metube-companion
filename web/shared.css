@@ -84,8 +84,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
 .fmt .spin, .fmt .tick { display: none; }
 .fmt:active { transform: scale(.93); }
 .fmt .verb { font-size: 10.5px; font-weight: 500; }
-.fmt[data-state="have"] { color: var(--ok-ink); background: color-mix(in srgb, var(--ok-ink) 13%, transparent); }
-.fmt[data-state="have"]:hover, .fmt.open { background: var(--ok); color: var(--on); }
+/* "Have" looks the same everywhere: a saved format and a kept video (.act.on). */
+.fmt[data-state="have"], .act.on { color: var(--ok-ink); background: color-mix(in srgb, var(--ok-ink) 13%, transparent); }
+.fmt[data-state="have"]:hover, .fmt.open, .act.on:hover { background: var(--ok); color: var(--on); }
 .fmt[data-state="missing"], .fmt[data-state="blocked"] {
   background: transparent; color: var(--muted);
   box-shadow: inset 0 0 0 1.5px var(--line);

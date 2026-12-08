@@ -1,0 +1,17 @@
+#!/bin/sh
+# KEEP_DIR (e.g. library): folder inside /downloads for kept videos; the
+# cleanup skips it and the web UI shows a keep button. Empty = no button.
+# KEEP_DIR_RE goes into the nginx maps verbatim, so only a plain folder name
+# is accepted; "(?!)" matches nothing.
+k="${KEEP_DIR:-}"
+if [ -z "$k" ]; then
+  export KEEP_DIR_RE='(?!)'
+else
+  # case, not grep -x: grep checks line by line, a value with a line break
+  # would pass.
+  case "$k" in
+    -*|*[!A-Za-z0-9_-]*) echo "KEEP_DIR must be a plain folder name (letters, digits, _ and -, no dot or slash), got '$k'" >&2; exit 1 ;;
+  esac
+  [ "${#k}" -le 64 ] || { echo "KEEP_DIR is longer than 64 characters" >&2; exit 1; }
+  export KEEP_DIR_RE="$k"
+fi

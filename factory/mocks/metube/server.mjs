@@ -175,11 +175,13 @@ function seed() {
   });
 }
 
-// YouTube watch page, only the part langFromWatchPage() in shared.js reads.
+// YouTube watch page, only the parts shared.js reads: captions and audio
+// tracks (langFromWatchPage), video details and microformat (nfoFromWatchPage).
 function watchPage(id) {
-  const lang = CATALOG[id]?.lang;
-  if (!lang) return null;
-  return `<html><script>var ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"/mock","languageCode":"${lang}","kind":"asr"}],"audioTracks":[{"audioTrack":{"displayName":"original","id":"${lang}.4","audioIsDefault":true}}]}}};</script></html>`;
+  const v = CATALOG[id];
+  if (!v?.lang) return null;
+  const details = JSON.stringify({ videoId: id, title: v.title, lengthSeconds: '60', shortDescription: 'Sandbox fixture for ' + v.title, author: 'Sandbox Channel' });
+  return `<html><script>var ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"/mock","languageCode":"${v.lang}","kind":"asr"}],"audioTracks":[{"audioTrack":{"displayName":"original","id":"${v.lang}.4","audioIsDefault":true}}]}},"videoDetails":${details},"microformat":{"playerMicroformatRenderer":{"category":"Film & Animation","publishDate":"2008-05-20T00:00:00-07:00"}}};</script></html>`;
 }
 
 function inspector() {

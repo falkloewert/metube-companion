@@ -49,6 +49,7 @@ services:
       YOUTUBE_WATCH_URL: "http://metube:8081/watch?v="
       RETENTION_DAYS: "0"
       TRASH_DAYS: "7"
+      KEEP_DIR: "library"
       COMPANION_TOKEN: ""
     volumes:
       - downloads:/downloads

@@ -91,21 +91,27 @@ map $http_origin $ext_sec_fetch_site {
 # Rules for /files/ (the file list and the trash). Everything is decided here,
 # before nginx's WebDAV module acts:
 #   $files_src   what the request path is: dir, plain (visible file), trash
-#                (file in /.trash/<unix time>/), hide (any other hidden path)
+#                (file in /.trash/<unix time>/), keep (file right in KEEP_DIR),
+#                nfo (an .nfo there), hide (any other hidden path)
 #   $files_dest  the same for the Destination header of MOVE; "bad" if it is
 #                not a clean path (no hidden segment, no encoded dot, slash
 #                or backslash, no query)
 #   $files_rule  "" = allowed, deny = 403, hide = 404
 # Allowed: list folders, DELETE a file, MOVE a file visible -> trash or trash
 # -> visible with "Overwrite: F" (an existing file is never replaced, 412).
+# Keep (KEEP_DIR, "(?!)" when off): MOVE visible <-> KEEP_DIR, kept file <->
+# trash, PUT or DELETE of KEEP_DIR/*.nfo (metadata for media servers).
 # Folders cannot be moved or deleted, files are never served from here.
 map $uri $files_src {
+    "~^/files/${KEEP_DIR_RE}/[^/.][^/]*\.nfo\z" nfo;
+    "~^/files/${KEEP_DIR_RE}/[^/.][^/]*$" keep;
     "~^/files/\.trash/[0-9]{9,11}/(?:[^/.][^/]*/)*[^/.][^/]*$" trash;
     "~^/files/(?:[^/.][^/]*/)*[^/.][^/]*$" plain;
     "~^/files/(?:\.trash/(?:[0-9]{9,11}/)?)?(?:[^/.][^/]*/)*$" dir;
     default hide;
 }
 map $http_destination $files_dest {
+    "~^(?:https?://[^/?#]+)?/files/${KEEP_DIR_RE}/(?:[^/.%?#]|%(?!2[eEfF]|5[cC]|00))(?:[^/%?#]|%(?!2[eEfF]|5[cC]|00))*$" keep;
     "~^(?:https?://[^/?#]+)?/files/\.trash/[0-9]{9,11}/(?:(?:[^/.%?#]|%(?!2[eEfF]|5[cC]|00))(?:[^/%?#]|%(?!2[eEfF]|5[cC]|00))*/)*(?:[^/.%?#]|%(?!2[eEfF]|5[cC]|00))(?:[^/%?#]|%(?!2[eEfF]|5[cC]|00))*$" trash;
     "~^(?:https?://[^/?#]+)?/files/(?:(?:[^/.%?#]|%(?!2[eEfF]|5[cC]|00))(?:[^/%?#]|%(?!2[eEfF]|5[cC]|00))*/)*(?:[^/.%?#]|%(?!2[eEfF]|5[cC]|00))(?:[^/%?#]|%(?!2[eEfF]|5[cC]|00))*$" plain;
     default bad;
@@ -113,9 +119,11 @@ map $http_destination $files_dest {
 map "$request_method:$files_src:$files_dest:$http_overwrite" $files_rule {
     "~^[A-Z]+:hide:" hide;
     "~^(GET|HEAD):dir:" "";
-    "~^DELETE:(plain|trash):" "";
-    "~^MOVE:plain:trash:F$" "";
-    "~^MOVE:trash:plain:F$" "";
+    "~^DELETE:(plain|trash|keep|nfo):" "";
+    "~^PUT:nfo:" "";
+    "~^MOVE:plain:(trash|keep):F$" "";
+    "~^MOVE:keep:(trash|plain):F$" "";
+    "~^MOVE:trash:(plain|keep):F$" "";
     default deny;
 }
 # Folder listings are polled; keep the log readable.
@@ -271,8 +279,11 @@ server {
         if ($files_rule = deny) {
             return 403;
         }
-        dav_methods DELETE MOVE;
+        dav_methods DELETE MOVE PUT;
         create_full_put_path on;
+        # KEEP_DIR and its .nfo files must be readable for a media server that
+        # runs as another user (default would be user:rw only, folder 700).
+        dav_access user:rw group:rw all:r;
         # Honoured by DELETE and reads, NOT by MOVE (checked): a symlink in
         # the download folder could be followed. Planting one needs write
         # access to that folder; accepted.
@@ -297,7 +308,7 @@ server {
     location = /config.js {
         default_type application/javascript;
         add_header Cache-Control "no-store" always;
-        return 200 "window.COMPANION = { keepDays: ${RETENTION_DAYS}, trashDays: ${TRASH_DAYS}, authRequired: $auth_on };\n";
+        return 200 "window.COMPANION = { keepDays: ${RETENTION_DAYS}, trashDays: ${TRASH_DAYS}, authRequired: $auth_on, keepDir: \"${KEEP_DIR}\" };\n";
     }
 
     location = /healthz {

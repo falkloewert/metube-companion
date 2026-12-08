@@ -120,15 +120,20 @@ a.title:hover { text-decoration: underline; }
 .act:hover { background: var(--accent); color: var(--on); }
 .act:active { transform: scale(.9); }
 .act:disabled { opacity: .5; pointer-events: none; }
-.act.del { position: relative; overflow: hidden; color: var(--muted); transition: width .25s var(--out), background .2s, color .2s; }
-/* Open original and delete sit on the right. */
-.act.open { margin-left: auto; }
-.act.del:hover, .act.del.armed { background: var(--bad-fill); color: var(--on); }
+.act.del, .act.keep { position: relative; overflow: hidden; transition: width .25s var(--out), background .2s, color .2s; }
+/* Kept (.on): color and hover only from the shared "have" rule in shared.css. */
+.act.del, .act.keep:not(.on) { color: var(--muted); }
+.act.keep:not(.on):hover { color: var(--on); }
+/* Keep, open original and delete sit on the right. */
+.act.open, .act.keep { margin-left: auto; }
+.act.keep:not([hidden]) ~ .act.open { margin-left: 0; }
+.act.keep.on svg path:first-child { fill: currentColor; }
+.act.del:hover, .act.del.armed, .act.keep.armed { background: var(--bad-fill); color: var(--on); }
 /* Confirmation with a word instead of color only, countdown like the tiles */
-.act.del .ask { display: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.act.del.armed { width: auto; display: flex; gap: 6px; padding: 0 12px; animation: pop .3s var(--spring); }
-.act.del.armed .ask { display: inline; }
-.act.del.armed::after {
+.act.del .ask, .act.keep .ask { display: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.act.del.armed, .act.keep.armed { width: auto; display: flex; gap: 6px; padding: 0 12px; animation: pop .3s var(--spring); }
+.act.del.armed .ask, .act.keep.armed .ask { display: inline; }
+.act.del.armed::after, .act.keep.armed::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
   background: rgba(255,255,255,.75); transform-origin: left; animation: countdown 4s linear forwards;
 }

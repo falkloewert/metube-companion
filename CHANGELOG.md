@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-08
+
+- Keep ([#39](https://github.com/falkloewert/metube-companion/issues/39)): with `KEEP_DIR` set (e.g. `library`), each card gets a pin. One tap moves all formats of the video into that folder inside the download folder, which `RETENTION_DAYS` skips, and writes `<name>.nfo` (title without the ID, description, channel, date, length, category) for Jellyfin, Plex and Kodi. The card says "kept" instead of the days left; the pin shows the same green as a saved format. Tapping again asks "Unkeep?" and moves the files back (fresh retention period). History filter "Kept". Empty `KEEP_DIR` (default) changes nothing.
 
 - The extension is in [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/metube-companion/) and the [Chrome Web Store](https://chromewebstore.google.com/detail/jbbofgfomolpmigffpdnmodnelcagelp). The web UI, README and install guide link it instead of the developer-mode install.
 

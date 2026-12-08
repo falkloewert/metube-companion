@@ -17,6 +17,7 @@ A friendlier web UI and browser extension for [MeTube](https://github.com/alexta
 - **Optional download settings.** Pick the video quality (down to 480p) and the audio format (MP3, Opus) once; the tiles keep working with one tap.
 - **Installable on Android**, with a share target: share a link from the YouTube app straight to your instance.
 - **Housekeeping.** Shows how long files stay before automatic cleanup (optional), deletes all formats of a video at once (into a trash, restorable for a few days), clears the whole history with or without files.
+- **Keep for your media server.** Optional pin on each card: moves the video into a library folder that the cleanup skips and writes an `.nfo` (title, description, channel, date) that Jellyfin, Plex and Kodi read.
 - **Report problems** straight from a failed download: opens a prefilled GitHub issue.
 
 ## Screenshots
@@ -49,6 +50,7 @@ Windows PowerShell: type `curl.exe` instead of `curl`. Downloads go to `./downlo
 |---|---|---|
 | `METUBE_URL` | `http://metube:8081` | Where the companion reaches MeTube |
 | `RETENTION_DAYS` | `0` | Delete files in the download folder older than this many days (0 = never; hidden folders such as MeTube's `.metube` state are skipped); the UI shows the days left |
+| `KEEP_DIR` | empty | Folder name inside the download folder for kept videos, e.g. `library`. Shows a pin on each card: it moves all formats of the video there and writes `<name>.nfo` for media servers; `RETENTION_DAYS` skips the folder. Point a Jellyfin/Plex/Kodi library at `<download folder>/library`. Empty = no pin. Letters, digits, `_` and `-` only. Emptying or renaming it later hands the old folder back to `RETENTION_DAYS` |
 | `TRASH_DAYS` | `7` | Deleting a video (or "Clear all" with files) moves its files to the hidden folder `.trash` and removes them for good after this many days; the web UI has a Trash section with "Restore" and "Empty trash". `0` = no trash, files are deleted right away (and an existing `.trash` is emptied). A restored file gets a fresh `RETENTION_DAYS` period (the cleanup looks at the change time too) |
 | `COMPANION_TOKEN` | empty | Optional access token. The web UI asks for it once, the extension has a field for it. Empty = no check |
 | `COMPANION_HOSTS` | empty | Host names the companion answers to besides `localhost`, IP addresses, names without a dot (`nas`) and `.local`/`.home.arpa`/`.internal`; e.g. `metube.example.com` or `.example.com` for a whole domain, `*` for any. Guards against DNS rebinding; other names get "421" |

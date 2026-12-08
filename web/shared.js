@@ -33,7 +33,7 @@ function translatePage(root) {
 }
 
 // Bump together with the extension manifests on every release.
-const COMPANION_VERSION = '0.5.0';
+const COMPANION_VERSION = '0.6.0';
 const ISSUES_URL = 'https://github.com/falkloewert/metube-companion/issues/new';
 
 // Prefilled bug report. Opens GitHub in the browser; nothing is sent until
@@ -66,6 +66,7 @@ const ICON = {
   open: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
   thumbnail: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
   del: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
+  keep: '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>',
 };
 const SPIN = '<svg class="spin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-dasharray="36 52"/></svg>';
 const CHECK = (cls) => '<svg class="' + cls + '" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -192,6 +193,33 @@ function wordsLang(html) {
   const de = count('der|die|das|und|ist|nicht|mit|ich|ein|eine|im|auf|wie|zu|den|von') + (/[äöüß]/.test(text) ? 2 : 0);
   const en = count('the|and|is|not|with|i|a|an|in|on|how|to|of|at|me|my|this');
   return en > de ? 'en' : 'de';
+}
+
+// .nfo next to a kept video, for media servers (Jellyfin, Plex and Kodi read
+// <movie>): title without the [id], description, channel as studio, date,
+// length, category, from the watch page /yt/<id> returns. Empty html (not
+// YouTube, page not reachable) gives the title only.
+function nfoFromWatchPage(html, fallbackTitle) {
+  const from = (key) => html.slice(Math.max(0, html.indexOf(key)));
+  const details = from('"videoDetails":');
+  const micro = from('"playerMicroformatRenderer":');
+  const field = (src, k) => {
+    const m = src.match(new RegExp('"' + k + '":"((?:[^"\\\\]|\\\\.)*)"'));
+    try { return m ? JSON.parse('"' + m[1] + '"') : ''; } catch (_) { return ''; }
+  };
+  const secs = Number((details.match(/"lengthSeconds":"(\d+)"/) || [])[1]) || 0;
+  const date = (field(micro, 'publishDate') || field(micro, 'uploadDate')).slice(0, 10);
+  const id = html ? field(details, 'videoId') : '';
+  // XML 1.0 forbids control characters; a description with one would make
+  // the media server ignore the whole file.
+  const esc = (v) => String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const tags = [['title', (html && field(details, 'title')) || fallbackTitle], ['plot', html && field(details, 'shortDescription')],
+    ['studio', html && field(details, 'author')], ['premiered', date], ['year', date.slice(0, 4)],
+    ['runtime', secs ? String(Math.round(secs / 60)) : ''], ['genre', html && field(micro, 'category')]];
+  let xml = tags.filter(([, v]) => v).map(([k, v]) => '  <' + k + '>' + esc(v) + '</' + k + '>\n').join('');
+  if (id) xml += '  <uniqueid type="youtube" default="true">' + esc(id) + '</uniqueid>\n';
+  return '<?xml version="1.0" encoding="utf-8"?>\n<movie>\n' + xml + '</movie>\n';
 }
 
 // Errors go through MeTube's /retry: keeps the options (language, preset).

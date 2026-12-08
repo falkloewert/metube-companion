@@ -49,6 +49,26 @@ post delete "{\"ids\":[\"$U2\"],\"where\":\"queue\"}" >/dev/null
 sleep 3
 curl -s "$B/files/" | grep -q 'Bunny[^"]*\.opus' && bad "cancelled job still wrote a file" || ok "cancelled job wrote no file"
 
+echo "keep (KEEP_DIR=library)"
+enc() { printf %s "$1" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g'; }
+mv_() { curl -s -o /dev/null -w '%{http_code}' -X MOVE -H "Destination: $2" -H "Overwrite: ${3-F}" "$B/files/$1"; }
+curl -s "$B/config.js" | grep -q 'keepDir: "library"' && ok "config.js has keepDir" || bad "config.js has keepDir"
+V=$(enc "$(curl -s "$B/files/" | grep -o 'Big Buck Bunny[^"]*\.webm' | head -1)")
+[ -n "$V" ] && [ "$(mv_ "$V" "/files/library/$V")" = 204 ] && ok "move into the library (204)" || bad "move into the library"
+curl -s "$B/files/library/" | grep -q 'Big Buck Bunny' && ok "library listed" || bad "library listed"
+N="${V%.webm}.nfo"
+check 201 "PUT the .nfo" -X PUT --data-binary '<movie/>' "$B/files/library/$N"
+check 403 "PUT anything else in the library refused" -X PUT --data-binary x "$B/files/library/x.txt"
+check 403 "PUT an .nfo outside the library refused" -X PUT --data-binary x "$B/files/x.nfo"
+check 403 "PUT into a library subfolder refused" -X PUT --data-binary x "$B/files/library/sub/x.nfo"
+check 403 "move into a library subfolder refused" -X MOVE -H "Destination: /files/library/sub/x.jpg" -H 'Overwrite: F' "$B/files/$(enc "$(curl -s "$B/files/" | grep -o 'Big Buck Bunny[^"]*\.jpg' | head -1)")"
+check 403 "move between visible files still refused" -X MOVE -H "Destination: /files/other.mp4" -H 'Overwrite: F' "$B/files/library/$N"
+T=$(date +%s)
+[ "$(mv_ "library/$V" "/files/.trash/$T/library/$V")" = 204 ] && ok "kept file into the trash (204)" || bad "kept file into the trash"
+[ "$(mv_ ".trash/$T/library/$V" "/files/library/$V")" = 204 ] && ok "restore into the library (204)" || bad "restore into the library"
+[ "$(mv_ "library/$V" "/files/$V")" = 204 ] && ok "move back out (204)" || bad "move back out"
+check 204 "DELETE the .nfo" -X DELETE "$B/files/library/$N"
+
 echo "failure paths"
 post add '{"url":"https://www.youtube.com/watch?v=xxxxxxxxxxx","download_type":"video","format":"any","quality":"best"}' >/dev/null
 i=0; until curl -s "$B/api/history" | grep -q 'This video is unavailable'; do i=$((i + 1)); [ $i -gt 20 ] && break; sleep 0.25; done
