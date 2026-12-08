@@ -16,8 +16,8 @@ A friendlier web UI and browser extension for [MeTube](https://github.com/alexta
 - **Browser extension** for Chromium ([Chrome Web Store](https://chromewebstore.google.com/detail/jbbofgfomolpmigffpdnmodnelcagelp)) and Firefox ([Firefox Add-ons](https://addons.mozilla.org/firefox/addon/metube-companion/)). Sends the current tab, optionally with the cookies of that site (YouTube, Instagram, TikTok) for signed-in content, shows the same format cells, and notifies you when a download is done.
 - **Optional download settings.** Pick the video quality (down to 480p) and the audio format (MP3, Opus) once; the tiles keep working with one tap.
 - **Installable on Android**, with a share target: share a link from the YouTube app straight to your instance.
-- **Housekeeping.** Shows how long files stay before automatic cleanup (optional), deletes all formats of a video at once (into a trash, restorable for a few days), clears the whole history with or without files.
-- **Keep for your media server.** Optional pin on each card: moves the video into a library folder that the cleanup skips and writes an `.nfo` (title, description, channel, date) that Jellyfin, Plex and Kodi read.
+- **Housekeeping.** Shows how long files stay before automatic cleanup (optional), deletes all formats of a video at once or only the ones you tick (into a trash, restorable for a few days), clears the whole history with or without files.
+- **Keep for your media server.** Optional pin on each card: moves the video, and every format requested later, into a library folder that the cleanup skips and writes an `.nfo` (title, description, channel, date) that Jellyfin, Plex and Kodi read.
 - **Report problems** straight from a failed download: opens a prefilled GitHub issue.
 
 ## Screenshots

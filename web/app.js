@@ -93,10 +93,12 @@ async function detectLang(url) {
 }
 
 async function add(url, kind) {
+  const saved = await savedFormat(url, kind, [...listings.keys()], KEEP_DIR, async (dir) => listings.get(dir) || new Map());
+  if (saved) return { saved };
   const body = Object.assign({ url }, buildPayload(kind, prefs));
   if (kind === 'captions') body.subtitle_language = await detectLang(url);
   checkAddResult(await post('/add', body));
-  return body.subtitle_language;
+  return { lang: body.subtitle_language };
 }
 
 // ---- Paste / clear -------------------------------------------------------
@@ -119,7 +121,8 @@ const tileCtl = initTiles({
   statusEl: el.status,
   setStatus,
   onSend: async (url, kind) => {
-    const lang = await add(url, kind);
+    const { lang, saved } = await add(url, kind);
+    if (saved) return { already: true, status: savedText(saved) };
     return { status: lang ? t('Sent, text in {lang}.', { lang: lang === 'en' ? t('English') : t('German') }) : t('Sent.') };
   },
   onSent: () => { syncUrlBtn(); refresh(); },
@@ -311,8 +314,8 @@ const removeFiles = (paths) => (TRASH_DAYS ? trashFiles(paths) : deleteFiles(pat
 // there stops the move (412), nothing is replaced. Unkeep moves them back to
 // the download folder; the move resets the change time, so the cleanup
 // counts the retention days from then (see 40-cleanup.sh).
-async function moveAll(files, to) {
-  const res = await Promise.all(files.map((rel) => moveFile(rel, (to ? to + '/' : '') + splitPath(rel)[1], true)));
+async function moveAll(files, to, strict = true) {
+  const res = await Promise.all(files.map((rel) => moveFile(rel, (to ? to + '/' : '') + splitPath(rel)[1], strict)));
   if (res.includes('exists')) throw new Error(to ? t('a file with that name is already in {dir}.', { dir: KEEP_DIR }) : t('a file with that name is already in the download folder.'));
   if (res.includes('fail')) throw new Error(t('not all formats could be moved.'));
 }
@@ -331,6 +334,50 @@ async function keep(n) {
   const nfo = await fetch('/files/' + encPath(KEEP_DIR + '/' + name + '.nfo'), { method: 'PUT', body: nfoFromWatchPage(html, itemTitle(n.item)) })
     .then((r) => r.ok, () => false);
   return nfo ? t('Kept in {dir}/, the cleanup skips it.', { dir: KEEP_DIR }) : t('Kept in {dir}/, but the .nfo for media servers could not be written.', { dir: KEEP_DIR });
+}
+
+// Picking formats to delete (see the delete button): ticked cells show a
+// check and "delete", the others "stays"; the button counts.
+function paintPick(n) {
+  const total = Object.keys(n.files).length;
+  n.pick.forEach((k) => { if (!n.files[k]) n.pick.delete(k); });
+  n.li.classList.add('picking');
+  for (const [kind, c] of Object.entries(n.cells)) {
+    if (c.dataset.state !== 'have') { delete c.dataset.picked; continue; }
+    c.dataset.picked = n.pick.has(kind) ? '1' : '0';
+    setVerb(c, n.pick.has(kind) ? t('delete') : t('stays'));
+  }
+  n.b.del.querySelector('.ask').textContent = !n.pick.size ? t('Nothing to delete')
+    : n.pick.size === total ? t('Delete all?') : t('Delete {n} of {total}?', { n: n.pick.size, total });
+}
+
+// repaint = false when a delete follows: update() could start moving a kept
+// video's new format into KEEP_DIR while the same file goes to the trash.
+function endPick(n, repaint = true) {
+  if (!n.pick) return;
+  n.pick = null;
+  n.li.classList.remove('picking');
+  n.b.del.classList.remove('armed');
+  Object.values(n.cells).forEach((c) => { delete c.dataset.picked; });
+  if (repaint && n.item) update(n, n.item, n.where);
+}
+
+// Some formats only: their files go (trash or for good), the history entry
+// and the other formats stay; so does the .nfo of a kept video.
+async function deleteSome(n, files) {
+  endPick(n, false);
+  n.b.del.disabled = true;
+  try {
+    if ((await removeFiles(files)).includes(false)) throw new Error(t('not all formats could be deleted.'));
+    toast(TRASH_DAYS ? t('Moved to the trash.') : t('Deleted.'));
+  } catch (e) {
+    toast(t('That did not work: {msg}', { msg: e.message }), true);
+  } finally {
+    n.b.del.disabled = false;
+    listingsAt = 0;
+    refresh();
+    loadTrash();
+  }
 }
 
 // Back into the folder MeTube wrote it to (its own subfolder, if any).
@@ -451,10 +498,16 @@ function makeNode() {
   li.appendChild(actions);
 
   const panel = li.querySelector('.textpanel');
-  const n = { li, b, cells, panel, item: null, where: null, files: {}, all: [], kept: false, text: null, delTimer: null, keepTimer: null };
+  const n = { li, b, cells, panel, item: null, where: null, files: {}, all: [], kept: false, keeping: false, keepFailed: false, pick: null, text: null, delTimer: null, keepTimer: null };
 
   formats.addEventListener('click', (e) => {
     const c = e.target.closest('.fmt');
+    // While picking what to delete, a tap on a saved format toggles it.
+    if (c && n.pick) {
+      if (c.dataset.state === 'have' && !n.pick.delete(c.dataset.kind)) n.pick.add(c.dataset.kind);
+      paintPick(n);
+      return;
+    }
     if (c) {
       handleFormatClick(c, {
         item: n.item,
@@ -502,6 +555,7 @@ function makeNode() {
   // Keep moves at once (nothing is lost). Unkeep gives the video back to the
   // cleanup, so it asks first like delete: "Unkeep?", cancels after 4 s.
   b.keep.addEventListener('click', async () => {
+    nodes.forEach((m) => { if (m !== n) endPick(m); });
     if (n.kept && !b.keep.classList.contains('armed')) {
       document.querySelectorAll('.act.armed').forEach((x) => x.classList.remove('armed'));
       b.keep.classList.add('armed');
@@ -523,16 +577,29 @@ function makeNode() {
   });
 
   // Delete asks first: the first tap shows "Delete?", the second deletes.
-  // Cancels after 4 s or on a click elsewhere.
+  // Cancels after 4 s or on a click elsewhere. With more than one format the
+  // first tap starts picking instead: all saved formats are ticked, tapping a
+  // cell unticks it, the second tap on delete removes only the ticked ones
+  // (all ticked = the whole video, as before). No countdown while picking.
   b.del.addEventListener('click', async () => {
+    nodes.forEach((m) => { if (m !== n) endPick(m); });
     if (!b.del.classList.contains('armed')) {
-      document.querySelectorAll('.act.del.armed').forEach((x) => x.classList.remove('armed'));
-      b.del.querySelector('.ask').textContent = n.where === 'queue' ? t('Cancel?') : t('Delete files?');
+      document.querySelectorAll('.act.armed').forEach((x) => x.classList.remove('armed'));
       b.del.classList.add('armed');
+      if (n.where === 'done' && Object.keys(n.files).length > 1) {
+        n.pick = new Set(Object.keys(n.files));
+        paintPick(n);
+        return;
+      }
+      b.del.querySelector('.ask').textContent = n.where === 'queue' ? t('Cancel?') : t('Delete files?');
       n.delTimer = setTimeout(() => b.del.classList.remove('armed'), 4000);
       return;
     }
     clearTimeout(n.delTimer);
+    const pick = n.pick;
+    if (pick && !pick.size) { endPick(n); return; }
+    if (pick && pick.size < Object.keys(n.files).length) { await deleteSome(n, [...pick].map((k) => n.files[k])); return; }
+    endPick(n, false);
     b.del.disabled = true;
     // The .nfo of a kept video goes for good, it is no format (no trash, no restore).
     const nfo = KEEP_DIR && n.where === 'done' ? nfoOf(n) : [];
@@ -584,8 +651,9 @@ function textOf(n) {
 }
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest('.act.del, .act.keep')) return;
+  if (e.target.closest('.act.del, .act.keep, .item.picking .formats')) return;
   document.querySelectorAll('.act.armed').forEach((x) => x.classList.remove('armed'));
+  nodes.forEach((n) => { if (n.pick) endPick(n); });
 });
 
 function update(n, item, where) {
@@ -602,7 +670,21 @@ function update(n, item, where) {
   const all = running ? [] : siblingsOf(item);
   n.files = byKind(all);
   n.all = all;
-  n.kept = !!KEEP_DIR && all.length > 0 && all.every((rel) => splitPath(rel)[0] === KEEP_DIR);
+  const outside = all.filter((rel) => splitPath(rel)[0] !== KEEP_DIR);
+  const inKeep = !!KEEP_DIR && outside.length < all.length;
+  // Kept means all formats: one requested later (lands in the download
+  // folder) follows into KEEP_DIR once no job runs for the video. 404 = another
+  // tab moved it first. A failed move (a file of that name already there) is
+  // not retried in this page, and the card then does not claim "kept": the
+  // file outside would still be cleaned up.
+  n.kept = inKeep && !(outside.length && n.keepFailed);
+  if (inKeep && outside.length && !running && !n.keeping && !n.keepFailed && !(jobs.get(item.url) || new Map()).size) {
+    n.keeping = true;
+    moveAll(outside, KEEP_DIR, false).then(() => { n.keeping = false; listingsAt = 0; refresh(); }, (e) => {
+      n.keepFailed = true;
+      toast(t('Could not keep the new format: {msg}', { msg: e.message }), true);
+    });
+  }
   // Thumbnail also for a failed job as long as the video has other files;
   // with nothing at all (e.g. wrong link) the kind icon.
   setThumb(li.querySelector('.kind'), item.url, kind, !(item.status === 'error' && !all.length), true);
@@ -635,6 +717,7 @@ function update(n, item, where) {
     onDone: () => { if (document.hidden) { unseen += 1; document.title = '(' + unseen + ') ' + TITLE; } },
   });
 
+  if (n.pick) paintPick(n);
   if (web) b.open.href = item.url;
   if (failed) b.report.href = reportUrl(item, 'web');
   b.del.title = running ? t('Cancel') : t('Delete, with all formats');

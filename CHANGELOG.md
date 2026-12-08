@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 - 2026-12-08
+
+- Delete single formats: with more than one format saved, the first tap on delete ticks all of them in the card; tap a cell to keep it, tap delete again to remove only the ticked ones ("Delete 1 of 2?"). All ticked deletes the whole video as before; with one format it asks "Delete files?" as before.
+- Keep: a format requested later for a kept video follows into `KEEP_DIR` once its job is done, so "kept" means every format. The card counts as kept as soon as one file is in `KEEP_DIR`.
+- Sending a link whose format is already saved does nothing but say so ("Already saved: <title>", "Already kept: …"): web UI tiles, share target, extension popup and context menu. Before, a kept video was downloaded again in full (its files are not where yt-dlp looks). The check goes by the YouTube ID in the file name; `/config.js` answers the extension (CORS, read only) so it knows `KEEP_DIR`. Update the extension together with the image for its part.
+
 ## 0.6.0 - 2026-12-08
 
 - Keep ([#39](https://github.com/falkloewert/metube-companion/issues/39)): with `KEEP_DIR` set (e.g. `library`), each card gets a pin. One tap moves all formats of the video into that folder inside the download folder, which `RETENTION_DAYS` skips, and writes `<name>.nfo` (title without the ID, description, channel, date, length, category) for Jellyfin, Plex and Kodi. The card says "kept" instead of the days left; the pin shows the same green as a saved format. Tapping again asks "Unkeep?" and moves the files back (fresh retention period). History filter "Kept". Empty `KEEP_DIR` (default) changes nothing.

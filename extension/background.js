@@ -120,9 +120,9 @@ browser.contextMenus.onClicked.addListener(async (info) => {
   if (info.menuItemId !== 'metube-link') return;
   const url = info.linkUrl || info.pageUrl;
   try {
-    const { n } = await startSend(url, 'video');
+    const { n, saved } = await startSend(url, 'video');
     await flashBadge();
-    await notify('MeTube', n ? 'Link sent with cookies.' : 'Link sent (without cookies).');
+    await notify('MeTube', saved ? savedText(saved) : n ? 'Link sent with cookies.' : 'Link sent (without cookies).');
   } catch (e) {
     await flashBadge(true);
     await notify('MeTube: error', e.message);
@@ -136,7 +136,7 @@ browser.runtime.onMessage.addListener((msg, _sender, reply) => {
   }
   if (!msg || msg.type !== 'send') return false;
   startSend(msg.url, msg.kind)
-    .then((r) => { reply({ ok: true, withCookies: r.n > 0, lang: r.lang, url: r.url }); })
+    .then((r) => { reply({ ok: true, withCookies: r.n > 0, lang: r.lang, url: r.url, saved: r.saved }); })
     .catch((e) => reply({ ok: false, message: e.message }));
   return true;
 });
@@ -144,8 +144,31 @@ browser.runtime.onMessage.addListener((msg, _sender, reply) => {
 // If the popup closes mid-send, Chromium may stop the service worker. So the
 // job goes into an outbox before the first network call and is picked up
 // again on the next alarm.
+// Already saved (see savedFormat in shared.js)? The extension knows KEEP_DIR
+// from /config.js and the folder of the video's history entry.
+async function alreadySaved(url, kind) {
+  try {
+    const base = await getBase();
+    const listDir = async (dir) => {
+      const r = await ifetch(base + '/files/' + (dir ? encPath(dir) + '/' : ''));
+      if (r.status === 404) return new Map();
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return parseListing(await r.json());
+    };
+    const conf = await ifetch(base + '/config.js').then((r) => (r.ok ? r.text() : ''), () => '');
+    const keepDir = (conf.match(/keepDir: "([\w-]*)"/) || [])[1] || '';
+    const h = await ifetch(base + '/ext/history').then((r) => (r.ok ? r.json() : {}), () => ({}));
+    const entry = (h.done || []).find((i) => i.url === url && i.filename);
+    return await savedFormat(url, kind, entry ? [splitPath(relPath(entry.filename))[0]] : [], keepDir, listDir);
+  } catch (_) {
+    return null; // unsure: send as before
+  }
+}
+
 async function startSend(url, kind) {
   url = canonical(url);
+  const saved = await alreadySaved(url, kind);
+  if (saved) return { url, saved };
   await browser.storage.local.set({ outbox: { url, kind } });
   await ensureAlarm();
   try {

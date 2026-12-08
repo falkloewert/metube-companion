@@ -47,6 +47,7 @@ initTiles({
   onSend: async (url, kind) => {
     const res = await browser.runtime.sendMessage({ type: 'send', url, kind });
     if (!res || !res.ok) throw new Error((res && res.message) || 'That did not work.');
+    if (res.saved) return { already: true, url: res.url || url, status: savedText(res.saved) };
     const lang = res.lang ? ', text in ' + (res.lang === 'en' ? 'English' : 'German') : '';
     return { url: res.url || url, status: (res.withCookies ? 'Sent, with cookies' : 'Sent, without cookies') + lang + '.' };
   },

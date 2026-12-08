@@ -306,6 +306,10 @@ server {
 
     # Settings for the web UI.
     location = /config.js {
+        # The extension reads keepDir from here (CORS, read only).
+        add_header Access-Control-Allow-Origin $metube_ext_origin always;
+        add_header Access-Control-Allow-Credentials $ext_cors_credentials always;
+        add_header Vary Origin always;
         default_type application/javascript;
         add_header Cache-Control "no-store" always;
         return 200 "window.COMPANION = { keepDays: ${RETENTION_DAYS}, trashDays: ${TRASH_DAYS}, authRequired: $auth_on, keepDir: \"${KEEP_DIR}\" };\n";

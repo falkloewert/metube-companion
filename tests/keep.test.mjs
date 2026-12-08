@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web', 'shared.js'), 'utf8');
-const ctx = { navigator: { languages: ['en'] }, document: { documentElement: { lang: 'en' } } };
+const ctx = { URL, navigator: { languages: ['en'] }, document: { documentElement: { lang: 'en' } } };
 ctx.window = ctx;
 vm.createContext(ctx);
 vm.runInContext(src, ctx, { filename: 'shared.js' });
@@ -33,4 +33,20 @@ test('nfo from a watch page', () => {
 
 test('nfo without a watch page: title only', () => {
   assert.equal(nfo('', 'A & B'), '<?xml version="1.0" encoding="utf-8"?>\n<movie>\n  <title>A &amp; B</title>\n</movie>\n');
+});
+
+test('savedFormat: by YouTube id, in the download folder, a history folder or KEEP_DIR', async () => {
+  const listings = {
+    '': ['Other [aaaaaaaaaaa].webm', 'Clip [jNQXAC9IVRw].en.txt'],
+    'social-eingang': ['Reel [bbbbbbbbbbb].mp4'],
+    library: ['Film [ccccccccccc].webm', 'Film [ccccccccccc].nfo'],
+  };
+  ctx.listDir = async (dir) => new Map((listings[dir] || []).map((n) => [n, 0]));
+  const saved = (url, kind, dirs) => vm.runInContext(`savedFormat(${JSON.stringify(url)}, ${JSON.stringify(kind)}, ${JSON.stringify(dirs)}, 'library', listDir).then((r) => JSON.stringify(r))`, ctx);
+  assert.equal(await saved('https://www.youtube.com/watch?v=jNQXAC9IVRw', 'captions', []), '{"name":"Clip","kept":false}');
+  assert.equal(await saved('https://www.youtube.com/watch?v=jNQXAC9IVRw', 'video', []), 'null', 'other format: send');
+  assert.equal(await saved('https://www.youtube.com/watch?v=ccccccccccc', 'video', []), '{"name":"Film","kept":true}');
+  assert.equal(await saved('https://www.youtube.com/watch?v=bbbbbbbbbbb', 'video', []), 'null', 'history folder not given');
+  assert.equal(await saved('https://www.youtube.com/watch?v=bbbbbbbbbbb', 'video', ['social-eingang']), '{"name":"Reel","kept":false}');
+  assert.equal(await saved('https://vimeo.com/123', 'video', []), 'null', 'no YouTube id');
 });

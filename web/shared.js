@@ -33,7 +33,7 @@ function translatePage(root) {
 }
 
 // Bump together with the extension manifests on every release.
-const COMPANION_VERSION = '0.6.0';
+const COMPANION_VERSION = '0.7.0';
 const ISSUES_URL = 'https://github.com/falkloewert/metube-companion/issues/new';
 
 // Prefilled bug report. Opens GitHub in the browser; nothing is sent until
@@ -194,6 +194,31 @@ function wordsLang(html) {
   const en = count('the|and|is|not|with|i|a|an|in|on|how|to|of|at|me|my|this');
   return en > de ? 'en' : 'de';
 }
+
+// Already saved? Checked before a link is sent (context menu, share, tiles):
+// a file of that format with [<YouTube id>] in the name, in the download
+// folder, the given folders (the history entry's) or KEEP_DIR. Without it a
+// kept video would be downloaded again in full, its files are not where
+// yt-dlp looks. listDir(dir) resolves to a parseListing() map. Returns
+// { name, kept } or null; YouTube links only.
+async function savedFormat(url, kind, dirs, keepDir, listDir) {
+  const id = ytId(url);
+  const f = FORMATS.find((x) => x.kind === kind);
+  if (!id || !f) return null;
+  for (const dir of new Set(['', ...dirs, keepDir || ''])) {
+    let names;
+    try { names = await listDir(dir); } catch (_) { continue; }
+    for (const name of names.keys()) {
+      const s = stem(name);
+      if (s.endsWith('[' + id + ']') && f.ext.test(name.slice(s.length + 1))) {
+        return { name: s.replace(/\s*\[[\w-]{11}\]$/, ''), kept: !!keepDir && dir === keepDir };
+      }
+    }
+  }
+  return null;
+}
+
+const savedText = (saved) => saved.kept ? t('Already kept: {name}', { name: saved.name }) : t('Already saved: {name}', { name: saved.name });
 
 // .nfo next to a kept video, for media servers (Jellyfin, Plex and Kodi read
 // <movie>): title without the [id], description, channel as studio, date,
@@ -491,6 +516,16 @@ function initTiles({ tiles, urlInput, statusEl, setStatus, onSend, onSent, onCan
     try {
       const sent = canonical(url);
       const res = await onSend(sent, kind);
+      if (res.already) {
+        // Nothing was sent (that format is saved already): no burst, no cancel offer.
+        tileEl.classList.remove('busy');
+        tiles.classList.remove('sending');
+        sending = false;
+        setStatus(res.status);
+        urlInput.value = '';
+        if (onSent) onSent(res);
+        return;
+      }
       tileEl.classList.remove('busy');
       tileEl.classList.add('done');
       burst(tileEl);

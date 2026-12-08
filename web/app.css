@@ -133,6 +133,14 @@ a.title:hover { text-decoration: underline; }
 .act.del .ask, .act.keep .ask { display: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .act.del.armed, .act.keep.armed { width: auto; display: flex; gap: 6px; padding: 0 12px; animation: pop .3s var(--spring); }
 .act.del.armed .ask, .act.keep.armed .ask { display: inline; }
+/* Picking formats to delete: ticked cells red with a check, the rest dimmed,
+   missing formats out of the way; no countdown on the button. */
+.item.picking .fmt:not([data-state="have"]) { opacity: .3; pointer-events: none; }
+.item.picking .fmt[data-picked="1"] { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); box-shadow: inset 0 0 0 1.5px var(--bad); }
+.item.picking .fmt[data-picked="1"] svg:not(.tick) { display: none; }
+.item.picking .fmt[data-picked="1"] .tick { display: block; }
+.item.picking .fmt[data-picked="0"] { opacity: .55; }
+.item.picking .act.del.armed::after { display: none; }
 .act.del.armed::after, .act.keep.armed::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
   background: rgba(255,255,255,.75); transform-origin: left; animation: countdown 4s linear forwards;
