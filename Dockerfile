@@ -1,5 +1,5 @@
 # MeTube Companion: web UI + nginx in front of a stock MeTube.
-FROM nginx:1.29-alpine
+FROM nginx:1.31-alpine
 
 ENV METUBE_URL=http://metube:8081 \
     RETENTION_DAYS=0 \
