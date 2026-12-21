@@ -801,7 +801,7 @@ async function doRefresh() {
     const h = await api('/history');
     setConn(true);
     const queue = (h.queue || []).concat(h.pending || []);
-    const done = (h.done || []).slice().reverse();
+    const done = (h.done || []).toReversed();
     const now = Date.now();
     done.filter((i) => shouldAutoRetry(i, autoRetried, now)).forEach((i) => {
       autoRetried[i.url] = now;
